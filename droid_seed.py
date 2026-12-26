@@ -20,6 +20,23 @@ CACHE_DIR = os.path.expanduser("~/.cache/droid_seed")
 CACHE_TTL_SECONDS = 6 * 3600
 TMP_DIR = "/data/local/tmp/droid_seed"
 
+from datetime import datetime
+
+LOG_FILE = "/sdcard/Download/droid_seed.log"
+
+def write_log(level: str, msg: str):
+    try:
+        if os.path.exists(LOG_FILE) and os.path.getsize(LOG_FILE) > 512 * 1024:
+            with open(LOG_FILE, "r", encoding="utf-8", errors="ignore") as f:
+                tail_lines = f.readlines()[-500:]
+            with open(LOG_FILE, "w", encoding="utf-8") as f:
+                f.writelines(tail_lines)
+        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(f"[{ts}] [{level}] {msg}\n")
+    except Exception:
+        pass
+
 def print_progress(current: int, total: int, label: str = ""):
     if total <= 0:
         return
@@ -329,6 +346,7 @@ def do_backup(backup_path: str, obtainium_path: str, export_local_apks: bool = F
     with open(obtainium_path, "w", encoding="utf-8") as f:
         json.dump({"apps": obtainium_list}, f, indent=2, ensure_ascii=False)
 
+    write_log("INFO", f"BACKUP completado: {len(foss_auto)} FOSS, {len(play_store)} Play Store, {len(battery_unrestricted)} bateria, {len(other_apps)} otras")
     print("\n=== RESUMEN DEL RESPALDO ===")
     print(f"• {len(foss_auto)} apps FOSS listas (APK / Split APK + SHA-256) -> {backup_path}")
     print(f"• {len(obtainium_list)} fuentes exportadas para Obtainium -> {obtainium_path}")
@@ -384,6 +402,7 @@ def do_restore(backup_path: str, dry_run: bool = False):
     mode_tag = "[DRY-RUN / SIMULACIÓN] " if dry_run else ""
     rish_ok = "uid=2000" in run_shell("id")
     print(f"{mode_tag}Estado Shizuku (rish): {'ACTIVO (shell)' if rish_ok else 'INACTIVO (necesario para instalar)'}")
+    write_log("INFO", f"{mode_tag}RESTORE iniciado: {len(foss_to_install)} pendientes, {skipped} omitidas")
     print(f"=== {mode_tag}FASE 1: {len(foss_to_install)} apps FOSS a instalar ({skipped} ya actualizadas omitidas) ===")
 
     if dry_run:
@@ -422,9 +441,13 @@ def do_restore(backup_path: str, dry_run: bool = False):
                 try:
                     local_file = fut.result()
                     ok, msg = install_apk_or_bundle(local_file, pkg)
-                    if not ok:
+                    if ok:
+                        write_log("OK", f"Instalada {name} ({pkg})")
+                    else:
+                        write_log("WARN", f"Fallo instalando {name} ({pkg}): {msg}")
                         errors_ins.append(f"{name}: {msg}")
                 except Exception as e:
+                    write_log("ERROR", f"Excepcion en {name} ({pkg}): {e}")
                     errors_ins.append(f"{name}: {e}")
                 finally:
                     if local_file and os.path.exists(local_file):
@@ -471,7 +494,8 @@ def do_restore(backup_path: str, dry_run: bool = False):
                 )
                 input("   Pulsa ENTER cuando pulses Instalar para continuar con la siguiente...")
 
-    print("\nDespliegue finalizado.")
+    write_log("INFO", "Despliegue finalizado.")
+    print(f"\nDespliegue finalizado. Registro guardado en: {LOG_FILE}")
 
 def do_list(backup_path: str):
     if not os.path.exists(backup_path):
