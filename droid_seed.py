@@ -330,7 +330,17 @@ def download_and_verify(app: dict) -> str:
         out_f.write(apk_bytes)
     return local_file
 
-def do_restore(backup_path: str):
+def check_url_head(url: str) -> tuple[bool, str]:
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "DroidSeed/1.4"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            size = resp.headers.get("Content-Length")
+            mb = f"{int(size)/(1024*1024):.1f} MB" if size and size.isdigit() else "tamaño desconocido"
+            return (200 <= resp.status < 400), f"HTTP {resp.status} ({mb})"
+    except Exception as e:
+        return False, str(e)
+
+def do_restore(backup_path: str, dry_run: bool = False):
     if not os.path.exists(backup_path):
         print(f"Error: No se encuentra {backup_path}. Ejecuta primero --backup.")
         sys.exit(1)
@@ -349,7 +359,27 @@ def do_restore(backup_path: str):
         else:
             foss_to_install.append(app)
 
-    print(f"=== FASE 1: Instalando {len(foss_to_install)} apps FOSS ({skipped} ya actualizadas omitidas) ===")
+    mode_tag = "[DRY-RUN / SIMULACIÓN] " if dry_run else ""
+    rish_ok = "uid=2000" in run_shell("id")
+    print(f"{mode_tag}Estado Shizuku (rish): {'ACTIVO (shell)' if rish_ok else 'INACTIVO (necesario para instalar)'}")
+    print(f"=== {mode_tag}FASE 1: {len(foss_to_install)} apps FOSS a instalar ({skipped} ya actualizadas omitidas) ===")
+
+    if dry_run:
+        if foss_to_install:
+            print("   Verificando disponibilidad en vivo de URLs (HTTP HEAD en paralelo)...")
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                futs = {pool.submit(check_url_head, app["apk_url"]): app for app in foss_to_install}
+                for idx, fut in enumerate(as_completed(futs), 1):
+                    app = futs[fut]
+                    ok, info = fut.result()
+                    print(f"   [{idx}/{len(foss_to_install)}] {'OK' if ok else 'FALLO'} | {app['name']} -> {info}")
+        wl = data.get("battery_unrestricted", [])
+        pl = data.get("play_store", [])
+        print(f"=== {mode_tag}FASE 2: {len(wl)} apps se añadirían a batería 'Sin restricciones' ===")
+        print(f"=== {mode_tag}FASE 3: {len(pl)} apps de Google Play se abrirían en cola ===")
+        print("\nSimulación completada sin realizar cambios en el sistema.")
+        return
+
     subprocess.run(["rish", "-c", f"mkdir -p {TMP_DIR}"], check=False)
 
     if foss_to_install:
@@ -457,7 +487,7 @@ def main():
         print("\nUso:")
         print("  python3 droid_seed.py --backup [--export-apks]   Genera respaldo (y extrae APKs locales sin repo)")
         print("  python3 droid_seed.py --list                     Muestra y exporta la lista legible en lista_apps.md")
-        print("  python3 droid_seed.py --restore                  Instala solo apps faltantes/nuevas vía Shizuku")
+        print("  python3 droid_seed.py --restore [--dry-run]      Instala vía Shizuku (o simula sin cambios)")
         sys.exit(0)
 
     if args[0] == "--backup":
@@ -465,7 +495,7 @@ def main():
     elif args[0] == "--list":
         do_list(DEFAULT_BACKUP)
     else:
-        do_restore(DEFAULT_BACKUP)
+        do_restore(DEFAULT_BACKUP, dry_run=("--dry-run" in args))
 
 if __name__ == "__main__":
     main()
