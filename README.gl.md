@@ -2,21 +2,21 @@
 
 *(Leer en [Español](README.md))*
 
-Ferramenta lixeira en Python (só usa a biblioteca estándar de Python) para **Termux + Shizuku** que inventaría as aplicacións de usuario instaladas en Android e permite restauralas en lote.
+Ferramenta en Python para **Termux + Shizuku** que inventaría as apps instaladas en Android, detecta a súa orixe e permite restauralas en lote sen root.
 
 ## Características
 
-* **Detección dinámica:** Cruza os paquetes instalados cos índices de **IzzyOnDroid**, **F-Droid**, **GitHub / Obtainium** e **Google Play**.
-* **Descarga paralela e SHA-256:** Verifica a integridade criptográfica antes de instalar.
-* **Split APKs:** Instala paquetes `.apkm`, `.xapk` e `.apks` mediante `pm install-create`.
-* **Lista branca de batería:** Garda e restaura as excepcións **Sen restricións** (`cmd deviceidle whitelist`).
-* **Exportación múltiple:** Xera `full_phone_deploy.json`, `obtainium_import.json` e `lista_apps.md`.
+* **Detección dinámica e caché (6 h):** Cruza paquetes con **IzzyOnDroid**, **F-Droid**, **GitHub / Obtainium** e **Google Play** en paralelo.
+* **Descarga paralela e SHA-256:** Verifica a integridade criptográfica e omite apps xa instaladas na súa última versión.
+* **Split APKs e copia local:** Instala `.apkm`/`.xapk`/`.apks` mediante `pm install-create` e extrae APKs locais con `--export-apks`.
+* **Batería e Bancos:** Restaura excepcións **Sen restricións** (`cmd deviceidle whitelist`) e abre fichas oficiais de **Google Play** en cola.
+* **Simulación (`--dry-run`):** Verifica Shizuku, dispoñibilidade HTTP e tamaños antes de instalar.
 
 ## Uso
 
-    python3 droid_seed.py --backup
+    python3 droid_seed.py --backup [--export-apks]
     python3 droid_seed.py --list
-    python3 droid_seed.py --restore
+    python3 droid_seed.py --restore [--dry-run]
 
 ## Licenza
 
