@@ -127,15 +127,23 @@ def get_installer(pkg: str) -> str:
         return out.split("installer=")[-1].strip()
     return "null"
 
-def get_installed_version_code(pkg: str) -> int:
-    out = run_shell(f"dumpsys package {pkg}")
+def get_installed_versions_map(pkgs: list) -> dict:
+    if not pkgs:
+        return {}
+    joined = " ".join(pkgs)
+    cmd = f"for p in {joined}; do echo PKG:$p; dumpsys package $p | grep -m1 versionCode=; done"
+    out = run_shell(cmd)
+    versions = {}
+    cur_pkg = None
     for line in out.splitlines():
         line = line.strip()
-        if line.startswith("versionCode="):
+        if line.startswith("PKG:"):
+            cur_pkg = line[4:]
+        elif cur_pkg and line.startswith("versionCode="):
             val = line.split("versionCode=")[1].split()[0]
             if val.isdigit():
-                return int(val)
-    return -1
+                versions[cur_pkg] = int(val)
+    return versions
 
 def export_local_apk_bundle(pkg: str) -> bool:
     out = subprocess.run(["pm", "path", pkg], capture_output=True, text=True).stdout
@@ -362,11 +370,12 @@ def do_restore(backup_path: str, dry_run: bool = False):
         data = json.load(f)
 
     all_foss = data.get("foss_auto", [])
+    installed_vc_map = get_installed_versions_map([a["package"] for a in all_foss])
     foss_to_install = []
     skipped = 0
     for app in all_foss:
         target_vc = int(app.get("version_code", 0))
-        current_vc = get_installed_version_code(app["package"])
+        current_vc = installed_vc_map.get(app["package"], -1)
         if target_vc > 0 and current_vc >= target_vc:
             skipped += 1
         else:
