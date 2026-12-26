@@ -324,7 +324,7 @@ def do_backup(backup_path: str, obtainium_path: str, export_local_apks: bool = F
     print("\n=== RESUMEN DEL RESPALDO ===")
     print(f"• {len(foss_auto)} apps FOSS listas (APK / Split APK + SHA-256) -> {backup_path}")
     print(f"• {len(obtainium_list)} fuentes exportadas para Obtainium -> {obtainium_path}")
-    print(f"• {len(play_store)} apps de Google Play / Bancarias.")
+    print(f"• {len(play_store)} apps de Google Play.")
     print(f"• {len(battery_unrestricted)} apps guardadas en lista blanca de batería.")
     print(f"• {len(other_apps)} apps locales / otras fuentes.")
 
@@ -451,7 +451,7 @@ def do_restore(backup_path: str, dry_run: bool = False):
 
     play = data.get("play_store", [])
     if play:
-        print(f"\n=== FASE 3: {len(play)} apps de Google Play / Bancarias ===")
+        print(f"\n=== FASE 3: {len(play)} apps de Google Play ===")
         ans = input("¿Abrir cada ficha en Google Play en cola para pulsar Instalar? (s/n): ").strip().lower()
         if ans == "s":
             for idx, pkg in enumerate(play, 1):
@@ -485,8 +485,8 @@ def do_list(backup_path: str):
         print(f"  • {a['name']} ({a['package']}) [{a['source']}]{mark}")
         md_lines.append(f"- **{a['name']}** (`{a['package']}`) — {a['source']}{mark}")
 
-    print(f"\n=== GOOGLE PLAY / BANCARIAS ({len(play)}) ===")
-    md_lines.append(f"\n## Google Play / Bancarias ({len(play)})")
+    print(f"\n=== GOOGLE PLAY ({len(play)}) ===")
+    md_lines.append(f"\n## Google Play ({len(play)})")
     for pkg in play:
         mark = " [Batería sin restricciones]" if pkg in bat else ""
         print(f"  • {pkg}{mark}")

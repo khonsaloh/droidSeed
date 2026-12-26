@@ -9,7 +9,7 @@ Ferramenta en Python para **Termux + Shizuku** que inventaría as apps instalada
 * **Detección dinámica e caché (6 h):** Cruza paquetes con **IzzyOnDroid**, **F-Droid**, **GitHub / Obtainium** e **Google Play** en paralelo.
 * **Descarga paralela e SHA-256:** Verifica a integridade criptográfica e omite apps xa instaladas na súa última versión.
 * **Split APKs e copia local:** Instala `.apkm`/`.xapk`/`.apks` mediante `pm install-create` e extrae APKs locais con `--export-apks`.
-* **Batería e Bancos:** Restaura excepcións **Sen restricións** (`cmd deviceidle whitelist`) e abre fichas oficiais de **Google Play** en cola.
+* **Batería e Google Play:** Restaura excepcións **Sen restricións** (`cmd deviceidle whitelist`) e abre fichas oficiais de **Google Play** en cola.
 * **Simulación (`--dry-run`):** Verifica Shizuku, dispoñibilidade HTTP e tamaños antes de instalar.
 
 ## Uso
