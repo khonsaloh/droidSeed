@@ -20,6 +20,17 @@ CACHE_DIR = os.path.expanduser("~/.cache/droid_seed")
 CACHE_TTL_SECONDS = 6 * 3600
 TMP_DIR = "/data/local/tmp/droid_seed"
 
+def print_progress(current: int, total: int, label: str = ""):
+    if total <= 0:
+        return
+    pct = int((current / total) * 100)
+    filled = int((current / total) * 20)
+    bar = "█" * filled + "░" * (20 - filled)
+    sys.stdout.write(f"\r   [{bar}] {pct:3d}% ({current}/{total}) {label[:28]:<28}")
+    sys.stdout.flush()
+    if current >= total:
+        sys.stdout.write("\n")
+
 def http_get_bytes(url: str, timeout: int = 30) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": "DroidSeed/1.3"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -285,8 +296,10 @@ def do_backup(backup_path: str, obtainium_path: str, export_local_apks: bool = F
                 pool.submit(resolve_github_latest_asset, info["url"]): (pkg, inst, info)
                 for pkg, inst, info in github_candidates
             }
-            for fut in as_completed(future_map):
+            total_gh = len(future_map)
+            for idx, fut in enumerate(as_completed(future_map), 1):
                 pkg, inst, info = future_map[fut]
+                print_progress(idx, total_gh, info["name"])
                 apk_url = fut.result()
                 if apk_url:
                     foss_auto.append({"package": pkg, "source": info["url"], "name": info["name"], "apk_url": apk_url, "version_code": 0, "sha256": ""})
@@ -332,7 +345,7 @@ def download_and_verify(app: dict) -> str:
 
 def check_url_head(url: str) -> tuple[bool, str]:
     try:
-        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "DroidSeed/1.4"})
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "DroidSeed/1.5"})
         with urllib.request.urlopen(req, timeout=15) as resp:
             size = resp.headers.get("Content-Length")
             mb = f"{int(size)/(1024*1024):.1f} MB" if size and size.isdigit() else "tamaño desconocido"
@@ -369,10 +382,15 @@ def do_restore(backup_path: str, dry_run: bool = False):
             print("   Verificando disponibilidad en vivo de URLs (HTTP HEAD en paralelo)...")
             with ThreadPoolExecutor(max_workers=4) as pool:
                 futs = {pool.submit(check_url_head, app["apk_url"]): app for app in foss_to_install}
+                total_dry = len(futs)
+                results_dry = []
                 for idx, fut in enumerate(as_completed(futs), 1):
                     app = futs[fut]
                     ok, info = fut.result()
-                    print(f"   [{idx}/{len(foss_to_install)}] {'OK' if ok else 'FALLO'} | {app['name']} -> {info}")
+                    print_progress(idx, total_dry, app["name"])
+                    results_dry.append((ok, app["name"], info))
+                for ok, name, info in results_dry:
+                    print(f"   • {'OK' if ok else 'FALLO'} | {name} -> {info}")
         wl = data.get("battery_unrestricted", [])
         pl = data.get("play_store", [])
         print(f"=== {mode_tag}FASE 2: {len(wl)} apps se añadirían a batería 'Sin restricciones' ===")
@@ -385,22 +403,27 @@ def do_restore(backup_path: str, dry_run: bool = False):
     if foss_to_install:
         with ThreadPoolExecutor(max_workers=3) as pool:
             futures = {pool.submit(download_and_verify, app): app for app in foss_to_install}
+            total_ins = len(futures)
+            errors_ins = []
             for idx, fut in enumerate(as_completed(futures), 1):
                 app = futures[fut]
                 pkg, name = app["package"], app["name"]
+                print_progress(idx, total_ins, f"Instalando {name}")
                 local_file = None
                 try:
                     local_file = fut.result()
                     ok, msg = install_apk_or_bundle(local_file, pkg)
-                    if ok:
-                        print(f"[{idx}/{len(foss_to_install)}] OK: {name}")
-                    else:
-                        print(f"[{idx}/{len(foss_to_install)}] Aviso en {name}: {msg}")
+                    if not ok:
+                        errors_ins.append(f"{name}: {msg}")
                 except Exception as e:
-                    print(f"[{idx}/{len(foss_to_install)}] Error en {name}: {e}")
+                    errors_ins.append(f"{name}: {e}")
                 finally:
                     if local_file and os.path.exists(local_file):
                         os.remove(local_file)
+            if errors_ins:
+                print("   Avisos/Errores durante la instalación:")
+                for err in errors_ins:
+                    print(f"   • {err}")
 
     if os.path.isdir(LOCAL_SPLITS_DIR):
         bundles = [
@@ -412,17 +435,19 @@ def do_restore(backup_path: str, dry_run: bool = False):
             print(f"\n=== FASE 1B: Instalando {len(bundles)} paquetes locales / Split APKs ===")
             for idx, bpath in enumerate(bundles, 1):
                 bname = os.path.basename(bpath)
+                print_progress(idx, len(bundles), bname)
                 ok, msg = install_apk_or_bundle(bpath, f"local_{idx}")
-                print(f"[{idx}/{len(bundles)}] {bname}: {'OK' if ok else msg}")
+                if not ok:
+                    print(f"   • Aviso en {bname}: {msg}")
 
     subprocess.run(["rish", "-c", f"rm -rf {TMP_DIR}"], check=False)
 
     whitelist = data.get("battery_unrestricted", [])
     if whitelist:
         print(f"\n=== FASE 2: Restaurando 'Sin restricciones' de batería en {len(whitelist)} apps ===")
-        for pkg in whitelist:
+        for idx, pkg in enumerate(whitelist, 1):
+            print_progress(idx, len(whitelist), pkg)
             subprocess.run(["rish", "-c", f"cmd deviceidle whitelist +{pkg}"], capture_output=True)
-        print("   Optimización de batería restaurada.")
 
     play = data.get("play_store", [])
     if play:
