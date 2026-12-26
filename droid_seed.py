@@ -217,8 +217,23 @@ def install_apk_or_bundle(local_path: str, pkg_id: str) -> tuple[bool, str]:
 
 def do_backup(backup_path: str, obtainium_path: str, export_local_apks: bool = False):
     print("1. Escaneando paquetes y descargando índices en paralelo (con caché de 6h)...")
-    out = run_shell("pm list packages -3")
-    installed = sorted([l.replace("package:", "").strip() for l in out.splitlines() if l.startswith("package:")])
+    out = run_shell("pm list packages -3 -i")
+    installed = []
+    installers_map = {}
+    for l in out.splitlines():
+        if l.startswith("package:"):
+            parts = l.replace("package:", "").strip().split()
+            pkg = parts[0]
+            inst = "null"
+            for part in parts[1:]:
+                if part.startswith("installer="):
+                    inst = part.split("=", 1)[1]
+            installed.append(pkg)
+            installers_map[pkg] = inst
+    installed.sort()
+    if not installed:
+        print("   AVISO: No se detectaron apps. En Android 14+ necesitas tener Shizuku activo y 'rish' en Termux.")
+        return
     installed_set = set(installed)
     battery_unrestricted = get_battery_whitelist(installed_set)
 
@@ -236,7 +251,7 @@ def do_backup(backup_path: str, obtainium_path: str, export_local_apks: bool = F
     github_candidates = []
 
     for pkg in installed:
-        installer = get_installer(pkg)
+        installer = installers_map.get(pkg, 'null')
         if pkg in izzy:
             info = izzy[pkg]
             foss_auto.append({"package": pkg, "source": "IzzyOnDroid", **info})
