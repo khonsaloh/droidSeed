@@ -115,10 +115,37 @@ def resolve_github_latest_asset(repo_url: str):
     if len(parts) < 2:
         return None
     repo = f"{parts[0]}/{parts[1]}"
-    api_url = f"https://api{DOT}github{DOT}com/repos/{repo}/releases/latest"
+    base_gh = f"https://github{DOT}com/{repo}"
+    valid_ext = (".apk", ".apkm", ".xapk", ".apks")
+
+    # 1. Resolución web directa sin límites de API (redirección /releases/latest -> expanded_assets)
     try:
+        req = urllib.request.Request(f"{base_gh}/releases/latest", headers={"User-Agent": "DroidSeed/1.7"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            final_url = resp.geturl()
+        if "/releases/tag/" in final_url:
+            tag = final_url.split("/releases/tag/")[-1].split("?")[0]
+            exp_html = http_get_bytes(f"{base_gh}/releases/expanded_assets/{tag}", timeout=15).decode("utf-8", errors="ignore")
+            links = []
+            for chunk in exp_html.split('href="')[1:]:
+                href = chunk.split('"')[0]
+                if "/releases/download/" in href and href.lower().endswith(valid_ext):
+                    full_link = href if href.startswith("http") else f"https://github{DOT}com{href}"
+                    if full_link not in links:
+                        links.append(full_link)
+            if links:
+                for link in links:
+                    low = link.lower()
+                    if "arm64" in low or "universal" in low:
+                        return link
+                return links[0]
+    except Exception:
+        pass
+
+    # 2. Fallback secundario a la API REST si el repositorio usa formato no estándar
+    try:
+        api_url = f"https://api{DOT}github{DOT}com/repos/{repo}/releases/latest"
         data = json.loads(http_get_bytes(api_url, timeout=15).decode("utf-8"))
-        valid_ext = (".apk", ".apkm", ".xapk", ".apks")
         assets = [a for a in data.get("assets", []) if a.get("name", "").lower().endswith(valid_ext)]
         if not assets:
             return None
@@ -129,14 +156,6 @@ def resolve_github_latest_asset(repo_url: str):
         return assets[0]["browser_download_url"]
     except Exception:
         return None
-
-def run_shell(cmd: str) -> str:
-    if shutil.which("rish"):
-        res = subprocess.run(["rish", "-c", cmd], capture_output=True, text=True)
-        if res.returncode == 0 and res.stdout.strip():
-            return res.stdout
-    res = subprocess.run(cmd, shell=True, capture_output=True, text=True)
-    return res.stdout
 
 def get_installer(pkg: str) -> str:
     out = run_shell(f"pm list packages -i {pkg}")
