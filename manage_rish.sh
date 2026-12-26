@@ -25,14 +25,14 @@ uninstall_rish() {
 }
 
 case "$1" in
-    install)
+    i|-i|install)
         install_rish
         ;;
-    uninstall)
+    u|-u|uninstall)
         uninstall_rish
         ;;
     *)
-        echo "Uso: ./manage_rish.sh {install|uninstall}"
+        echo "Uso: ./manage_rish.sh {i|u}  (o install|uninstall)"
         exit 1
         ;;
 esac
