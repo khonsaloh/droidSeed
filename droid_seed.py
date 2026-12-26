@@ -596,6 +596,8 @@ def do_list(backup_path: str):
     if not os.path.exists(backup_path):
         print("No hay respaldo previo. Generando escaneo primero...")
         do_backup(backup_path, DEFAULT_OBTAINIUM, export_local_apks=False)
+        if not os.path.exists(backup_path):
+            return
 
     with open(backup_path, "r", encoding="utf-8") as f:
         data = json.load(f)
