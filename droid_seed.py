@@ -334,17 +334,60 @@ def do_restore(backup_path: str):
     print("
 Despliegue finalizado.")
 
+def do_list(backup_path: str):
+    if not os.path.exists(backup_path):
+        print("No hay respaldo previo. Generando escaneo primero...")
+        do_backup(backup_path, DEFAULT_OBTAINIUM)
+
+    with open(backup_path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+
+    md_lines = ["# Inventario de aplicaciones instaladas\n"]
+    foss = data.get("foss_auto", [])
+    play = data.get("play_store", [])
+    other = data.get("other_apps", [])
+    bat = set(data.get("battery_unrestricted", []))
+
+    print(f"\n=== APPS FOSS ({len(foss)}) ===")
+    md_lines.append(f"## Apps FOSS ({len(foss)})")
+    for a in foss:
+        mark = " [Batería sin restricciones]" if a["package"] in bat else ""
+        print(f"  • {a['name']} ({a['package']}) [{a['source']}]{mark}")
+        md_lines.append(f"- **{a['name']}** (`{a['package']}`) — {a['source']}{mark}")
+
+    print(f"\n=== GOOGLE PLAY / BANCARIAS ({len(play)}) ===")
+    md_lines.append(f"\n## Google Play / Bancarias ({len(play)})")
+    for pkg in play:
+        mark = " [Batería sin restricciones]" if pkg in bat else ""
+        print(f"  • {pkg}{mark}")
+        md_lines.append(f"- `{pkg}`{mark}")
+
+    print(f"\n=== OTRAS / LOCALES ({len(other)}) ===")
+    md_lines.append(f"\n## Otras / Locales ({len(other)})")
+    for item in other:
+        pkg = item["package"]
+        mark = " [Batería sin restricciones]" if pkg in bat else ""
+        print(f"  • {pkg} (instalador: {item.get('installer', 'null')}){mark}")
+        md_lines.append(f"- `{pkg}` (instalador: `{item.get('installer', 'null')}`){mark}")
+
+    md_path = "/sdcard/Download/lista_apps.md"
+    with open(md_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(md_lines) + "\n")
+    print(f"\nLista legible exportada en: {md_path}")
+
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ("--backup", "--restore"):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("--backup", "--restore", "--list"):
         print("DroidSeed - Respaldo y despliegue unificado de apps en Android (Termux + Shizuku)")
-        print("
-Uso:")
+        print("\nUso:")
         print("  python3 droid_seed.py --backup    Genera full_phone_deploy.json y obtainium_import.json")
         print("  python3 droid_seed.py --restore   Instala APKs y Split APKs (.apkm/.xapk) vía Shizuku")
+        print("  python3 droid_seed.py --list      Muestra y exporta la lista legible en lista_apps.md")
         sys.exit(0)
 
     if sys.argv[1] == "--backup":
         do_backup(DEFAULT_BACKUP, DEFAULT_OBTAINIUM)
+    elif sys.argv[1] == "--list":
+        do_list(DEFAULT_BACKUP)
     else:
         do_restore(DEFAULT_BACKUP)
 
