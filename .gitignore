@@ -1,3 +1,4 @@
 *.json
 *.apk
+*.log
 __pycache__/
