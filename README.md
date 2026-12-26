@@ -10,9 +10,10 @@ Herramienta ligera en Python (solo usa la biblioteca estándar de Python) para *
 * **Descarga paralela y verificación SHA-256:** Descarga manifiestos y APIks en paralelo y comprueba la integridad criptográfica SHA-256 antes de instalar.
 * **Soporte para Split APKs (`.apkm`, `.xapk`, `.apks`):** Instala paquetes divididos mediante sesiones multi-paquete de `Android PackageManager` (`pm install-create` / `pm install-commit`).
 * **Respaldo de optimización de batería:** Guarda y restaura la lista blanca de aplicaciones **Sin restricciones** (`cmd deviceidle whitelist`)ƺn perfecto para Xiaomi HyperOS.
-* **Exportación dual:**
+* **Exportación múltiple:**
   * `full_phone_deploy.json`: Respaldo unificado para restauración automatizada con `DroidSeed`.
-  * `obtainium_import.json`: Archivo listo para importar directamente en **Obtainium**.
+  * `obtainium_import.json`: Archivo listo para inportar directamente en **Obtainium**.
+  * `lista_apps.md`: Inventario legible agrupado por categorías mediante `python3 droid_seed.py --list`.
 * **Preservación de firma oficial para apps bancarias:** Abre en cola directa las fichas de **Google Play** para que las aplicaciones bancarias y de administración pública conserven su instalador oficial (`com.android.vending`).
 
 ## Requisitos
@@ -29,7 +30,11 @@ Herramienta ligera en Python (solo usa la biblioteca estándar de Python) para *
 
        python3 droid_seed.py --backup
 
-2. **Restaurar en un teléfono nuevo o recién formateado:**
+2. **Ver y exportar lista legible de apps instaladas:**
+
+       python3 droid_seed.py --list
+
+3. **Restaurar en un teléfono nuevo o recién formateado:**
 
        python3 droid_seed.py --restore
 
@@ -37,4 +42,4 @@ Herramienta ligera en Python (solo usa la biblioteca estándar de Python) para *
 
 ## Licencia
 
-Distribuido bajo licencia **GNU General Public License v3.0 (GPL-3.0)**.
+Distribuido bajo licencia **GNU General Public Public License v3.0 (GPL-3.0)**.
