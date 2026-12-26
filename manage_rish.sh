@@ -1,12 +1,13 @@
 #!/data/data/com.termux/files/usr/bin/sh
 
-SRC_DIR="/sdcard/Download"
+SRC_DIR="/sdcard/Download/rish"
+[ -f "/sdcard/Download/rish" ] && SRC_DIR="/sdcard/Download"
 BIN_DIR="$PREFIX/bin"
 
 install_rish() {
     if [ ! -f "$SRC_DIR/rish" ] || [ ! -f "$SRC_DIR/rish_shizuku.dex" ]; then
-        echo "Error: No se encontraron rish y rish_shizuku.dex en $SRC_DIR."
-        echo "Abre Shizuku -> Usar Shizuku en aplicaciones de terminal -> Exportar archivos a Download."
+        echo "Error: No se encontraron rish y rish_shizuku.dex en /sdcard/Download/rish."
+        echo "Abre Shizuku -> Usar Shizuku en aplicaciones de terminal -> Exportar archivos en la carpeta Download/rish."
         exit 1
     fi
 
