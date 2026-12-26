@@ -1,13 +1,14 @@
 #!/data/data/com.termux/files/usr/bin/sh
 
-SRC_DIR="/sdcard/Download/rish"
-[ -f "/sdcard/Download/rish" ] && SRC_DIR="/sdcard/Download"
 BIN_DIR="$PREFIX/bin"
 
 install_rish() {
-    if [ ! -f "$SRC_DIR/rish" ] || [ ! -f "$SRC_DIR/rish_shizuku.dex" ]; then
-        echo "Error: No se encontraron rish y rish_shizuku.dex en /sdcard/Download/rish."
-        echo "Abre Shizuku -> Usar Shizuku en aplicaciones de terminal -> Exportar archivos en la carpeta Download/rish."
+    if [ -f "/sdcard/Download/rish/rish" ] && [ -f "/sdcard/Download/rish/rish_shizuku.dex" ]; then
+        SRC_DIR="/sdcard/Download/rish"
+    elif [ -f "/sdcard/Download/rish" ] && [ -f "/sdcard/Download/rish_shizuku.dex" ]; then
+        SRC_DIR="/sdcard/Download"
+    else
+        echo "Error: No se encontraron rish y rish_shizuku.dex en Download/rish ni en Download."
         exit 1
     fi
 
@@ -16,13 +17,12 @@ install_rish() {
     chmod +x "$BIN_DIR/rish"
     sed -i "s/PKG/com.termux/g" "$BIN_DIR/rish"
 
-    echo "OK: rish instalado y configurado para com.termux en $BIN_DIR."
-    echo "Prueba ahora ejecutando: rish -c id"
+    echo "OK: rish instalado en $BIN_DIR desde $SRC_DIR."
 }
 
 uninstall_rish() {
     rm -f "$BIN_DIR/rish" "$BIN_DIR/rish_shizuku.dex"
-    echo "OK: rish y rish_shizuku.dex eliminados de $BIN_DIR."
+    echo "OK: rish desinstalado de $BIN_DIR."
 }
 
 case "$1" in
