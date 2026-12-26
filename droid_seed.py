@@ -12,17 +12,18 @@ import urllib.request
 import zipfile
 
 DOT = chr(46)
-DEFAULT_BACKUP = "/sdcard/Download/full_phone_deploy.json"
-DEFAULT_OBTAINIUM = "/sdcard/Download/obtainium_import.json"
-CUSTOM_REPOS_FILE = "/sdcard/Download/custom_repos.json"
-LOCAL_SPLITS_DIR = "/sdcard/Download/DroidSeed_Splits"
+DATA_DIR = "/sdcard/Download/droidSeed"
+DEFAULT_BACKUP = f"{DATA_DIR}/full_phone_deploy.json"
+DEFAULT_OBTAINIUM = f"{DATA_DIR}/obtainium_import.json"
+CUSTOM_REPOS_FILE = f"{DATA_DIR}/custom_repos.json"
+LOCAL_SPLITS_DIR = f"{DATA_DIR}/splits"
 CACHE_DIR = os.path.expanduser("~/.cache/droid_seed")
 CACHE_TTL_SECONDS = 6 * 3600
 TMP_DIR = "/data/local/tmp/droid_seed"
 
 from datetime import datetime
 
-LOG_FILE = "/sdcard/Download/droid_seed.log"
+LOG_FILE = f"{DATA_DIR}/droid_seed.log"
 
 def write_log(level: str, msg: str):
     try:
@@ -337,6 +338,8 @@ def install_apk_or_bundle(local_path: str, pkg_id: str) -> tuple[bool, str]:
         if os.path.exists(extract_dir):
             shutil.rmtree(extract_dir, ignore_errors=True)
 
+os.makedirs(DATA_DIR, exist_ok=True)
+
 def do_backup(backup_path: str, obtainium_path: str, export_local_apks: bool = False):
     print("1. Escaneando paquetes y descargando índices en paralelo (con caché de 6h)...")
     out = run_shell("pm list packages -3 -i")
@@ -625,7 +628,7 @@ def do_list(backup_path: str):
         print(f"  • {pkg} (instalador: {item.get('installer', 'null')}){mark}")
         md_lines.append(f"- `{pkg}` (instalador: `{item.get('installer', 'null')}`){mark}")
 
-    md_path = "/sdcard/Download/lista_apps.md"
+    md_path = f"{DATA_DIR}/lista_apps.md"
     with open(md_path, "w", encoding="utf-8") as f:
         f.write("\n".join(md_lines) + "\n")
     print(f"\nLista legible exportada en: {md_path}")
