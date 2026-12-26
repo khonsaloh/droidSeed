@@ -157,6 +157,14 @@ def resolve_github_latest_asset(repo_url: str):
     except Exception:
         return None
 
+def run_shell(cmd: str) -> str:
+    if shutil.which("rish"):
+        res = subprocess.run(["rish", "-c", cmd], capture_output=True, text=True)
+        if res.returncode == 0 and res.stdout.strip():
+            return res.stdout
+    res = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+    return res.stdout
+
 def get_installer(pkg: str) -> str:
     out = run_shell(f"pm list packages -i {pkg}")
     if "installer=" in out:
