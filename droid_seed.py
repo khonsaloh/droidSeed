@@ -102,14 +102,22 @@ def resolve_github_latest_asset(repo_url: str):
     except Exception:
         return None
 
+def run_shell(cmd: str) -> str:
+    if shutil.which("rish"):
+        res = subprocess.run(["rish", "-c", cmd], capture_output=True, text=True)
+        if res.returncode == 0 and res.stdout.strip():
+            return res.stdout
+    res = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+    return res.stdout
+
 def get_installer(pkg: str) -> str:
-    out = subprocess.run(["pm", "list", "packages", "-i", pkg], capture_output=True, text=True).stdout
+    out = run_shell(f"pm list packages -i {pkg}")
     if "installer=" in out:
         return out.split("installer=")[-1].strip()
     return "null"
 
 def get_installed_version_code(pkg: str) -> int:
-    out = subprocess.run(["dumpsys", "package", pkg], capture_output=True, text=True).stdout
+    out = run_shell(f"dumpsys package {pkg}")
     for line in out.splitlines():
         line = line.strip()
         if line.startswith("versionCode="):
@@ -138,7 +146,7 @@ def export_local_apk_bundle(pkg: str) -> bool:
         return False
 
 def get_battery_whitelist(user_pkgs: set) -> list:
-    out = subprocess.run(["dumpsys", "deviceidle", "whitelist"], capture_output=True, text=True).stdout
+    out = run_shell("dumpsys deviceidle whitelist")
     whitelisted = []
     for line in out.splitlines():
         parts = line.strip().split(",")
@@ -209,7 +217,7 @@ def install_apk_or_bundle(local_path: str, pkg_id: str) -> tuple[bool, str]:
 
 def do_backup(backup_path: str, obtainium_path: str, export_local_apks: bool = False):
     print("1. Escaneando paquetes y descargando índices en paralelo (con caché de 6h)...")
-    out = subprocess.check_output(["pm", "list", "packages", "-3"]).decode()
+    out = run_shell("pm list packages -3")
     installed = sorted([l.replace("package:", "").strip() for l in out.splitlines() if l.startswith("package:")])
     installed_set = set(installed)
     battery_unrestricted = get_battery_whitelist(installed_set)
