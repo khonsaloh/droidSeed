@@ -2,28 +2,23 @@
 
 *(Ler en [Galego](README.gl.md))*
 
-Utilidad en Python para **Termux + Shizuku** que inventaría y restaura apps en lote sin root.
+CLI en Python para Termux + Shizuku que inventaría y restaura apps sin root.
 
 ## Funciones
-- **Fuentes y caché:** Cruza IzzyOnDroid, F-Droid, GitHub/Obtainium y Google Play en paralelo (caché 6 h).
-- **Integridad y Splits:** Verifica SHA-256 e instala `.apkm`/`.xapk`/`.apks` vía `pm install-create`.
-- **Batería y Registro:** Restaura excepciones de batería (`deviceidle whitelist`), abre Google Play en cola y guarda historial rotativo en `droid_seed.log`.
+- **Fuentes:** IzzyOnDroid, F-Droid, GitHub (sin API) y Play Store en paralelo (caché 6 h).
+- **Splits y SHA-256:** Verifica hashes e instala .apkm/.xapk/.apks vía pm install-create.
+- **Permisos y Batería:** Clona runtime (pm grant), AppOps y batería (deviceidle whitelist).
+- **Logs y Simulación:** Soporta --dry-run, --list y registro en droid_seed.log.
 
-## Preparación de Shizuku (`rish`)
-Exporta `rish` y `rish_shizuku.dex` desde la app Shizuku a `/sdcard/Download` y ejecuta:
-
-    ./manage_rish.sh install
-
-Para desinstalarlo cuando quieras:
-
-    ./manage_rish.sh uninstall
+## Limitación
+Al operar sin root, Android impide copiar datos internos privados (/data/data).
 
 ## Uso
 
+    ./manage_rish.sh install
     python3 droid_seed.py --backup [--export-apks]
     python3 droid_seed.py --list
     python3 droid_seed.py --restore [--dry-run]
 
 ## Licencia
-
-Distribuido bajo licencia **GPL-3.0**.
+GPL-3.0
