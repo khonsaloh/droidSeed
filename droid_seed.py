@@ -200,6 +200,65 @@ def export_local_apk_bundle(pkg: str) -> bool:
     except Exception:
         return False
 
+SPECIAL_APPOPS = [
+    "MANAGE_EXTERNAL_STORAGE",
+    "SYSTEM_ALERT_WINDOW",
+    "WRITE_SETTINGS",
+    "REQUEST_INSTALL_PACKAGES",
+]
+
+def get_granted_permissions_and_ops(pkgs: list) -> dict:
+    if not pkgs:
+        return {}
+    joined = " ".join(pkgs)
+    ops_str = " ".join(SPECIAL_APPOPS)
+    cmd = (
+        f"for p in {joined}; do "
+        f"echo PKG:$p; "
+        f"dumpsys package $p | grep 'granted=true'; "
+        f"for op in {ops_str}; do appops get $p $op 2>/dev/null | grep -q 'allow' && echo OP:$op; done; "
+        f"done"
+    )
+    out = run_shell(cmd)
+    result = {}
+    cur_pkg = None
+    for line in out.splitlines():
+        line = line.strip()
+        if line.startswith("PKG:"):
+            cur_pkg = line[4:]
+            result[cur_pkg] = {"permissions": [], "appops": []}
+        elif cur_pkg and line.startswith("android.permission.") and "granted=true" in line:
+            perm = line.split(":")[0].strip()
+            if perm not in result[cur_pkg]["permissions"]:
+                result[cur_pkg]["permissions"].append(perm)
+        elif cur_pkg and line.startswith("OP:"):
+            op = line[3:].strip()
+            if op not in result[cur_pkg]["appops"]:
+                result[cur_pkg]["appops"].append(op)
+    return {k: v for k, v in result.items() if v["permissions"] or v["appops"]}
+
+def restore_permissions_and_ops(perms_map: dict, dry_run: bool = False):
+    if not perms_map:
+        return
+    print(f"\n=== {'[DRY-RUN] ' if dry_run else ''}FASE 2B: Clonando permisos y AppOps de {len(perms_map)} apps ===")
+    if dry_run:
+        total_p = sum(len(v.get("permissions", [])) for v in perms_map.values())
+        total_o = sum(len(v.get("appops", [])) for v in perms_map.values())
+        print(f"   Se restaurarían {total_p} permisos runtime y {total_o} permisos especiales (AppOps).")
+        return
+    cmds = []
+    for pkg, info in perms_map.items():
+        for perm in info.get("permissions", []):
+            cmds.append(f"pm grant {pkg} {perm} 2>/dev/null")
+        for op in info.get("appops", []):
+            cmds.append(f"appops set {pkg} {op} allow 2>/dev/null")
+    # Ejecutar en bloques de 40 comandos para máxima velocidad en rish
+    for i in range(0, len(cmds), 40):
+        batch = " ; ".join(cmds[i:i+40])
+        run_shell(batch)
+    write_log("INFO", f"Permisos y AppOps clonados para {len(perms_map)} apps.")
+    print("   Permisos y AppOps restaurados.")
+
 def get_battery_whitelist(user_pkgs: set) -> list:
     out = run_shell("dumpsys deviceidle whitelist")
     whitelisted = []
@@ -352,12 +411,15 @@ def do_backup(backup_path: str, obtainium_path: str, export_local_apks: bool = F
                     other_apps.append({"package": pkg, "installer": inst, "repo": info["url"], "local_apk_exported": exported})
                 obtainium_list.append({"id": pkg, "url": info["url"], "author": "Obtainium", "name": info["name"]})
 
+    print("   Extrayendo permisos concedidos y AppOps especiales...")
+    permissions_map = get_granted_permissions_and_ops(installed)
     foss_auto.sort(key=lambda x: x["package"])
     payload = {
         "foss_auto": foss_auto,
         "play_store": play_store,
         "other_apps": other_apps,
         "battery_unrestricted": battery_unrestricted,
+        "permissions_map": permissions_map,
     }
     with open(backup_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2, ensure_ascii=False)
@@ -371,6 +433,7 @@ def do_backup(backup_path: str, obtainium_path: str, export_local_apks: bool = F
     print(f"• {len(obtainium_list)} fuentes exportadas para Obtainium -> {obtainium_path}")
     print(f"• {len(play_store)} apps de Google Play.")
     print(f"• {len(battery_unrestricted)} apps guardadas en lista blanca de batería.")
+    print(f"• {len(permissions_map)} apps con permisos runtime y AppOps guardados.")
     print(f"• {len(other_apps)} apps locales / otras fuentes.")
 
 def download_and_verify(app: dict) -> str:
@@ -441,6 +504,7 @@ def do_restore(backup_path: str, dry_run: bool = False):
         wl = data.get("battery_unrestricted", [])
         pl = data.get("play_store", [])
         print(f"=== {mode_tag}FASE 2: {len(wl)} apps se añadirían a batería 'Sin restricciones' ===")
+        restore_permissions_and_ops(data.get("permissions_map", {}), dry_run=True)
         print(f"=== {mode_tag}FASE 3: {len(pl)} apps de Google Play se abrirían en cola ===")
         print("\nSimulación completada sin realizar cambios en el sistema.")
         return
@@ -499,6 +563,7 @@ def do_restore(backup_path: str, dry_run: bool = False):
         for idx, pkg in enumerate(whitelist, 1):
             print_progress(idx, len(whitelist), pkg)
             subprocess.run(["rish", "-c", f"cmd deviceidle whitelist +{pkg}"], capture_output=True)
+    restore_permissions_and_ops(data.get("permissions_map", {}), dry_run=False)
 
     play = data.get("play_store", [])
     if play:
