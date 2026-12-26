@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 import zipfile
 
@@ -15,17 +16,29 @@ DEFAULT_BACKUP = "/sdcard/Download/full_phone_deploy.json"
 DEFAULT_OBTAINIUM = "/sdcard/Download/obtainium_import.json"
 CUSTOM_REPOS_FILE = "/sdcard/Download/custom_repos.json"
 LOCAL_SPLITS_DIR = "/sdcard/Download/DroidSeed_Splits"
+CACHE_DIR = os.path.expanduser("~/.cache/droid_seed")
+CACHE_TTL_SECONDS = 6 * 3600
 TMP_DIR = "/data/local/tmp/droid_seed"
 
 def http_get_bytes(url: str, timeout: int = 30) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": "DroidSeed/1.2"})
+    req = urllib.request.Request(url, headers={"User-Agent": "DroidSeed/1.3"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()
 
-def fetch_fdroid_index(base_url: str) -> dict:
+def get_cached_or_fetch(cache_name: str, url: str, timeout: int = 35) -> bytes:
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    cpath = os.path.join(CACHE_DIR, cache_name)
+    if os.path.exists(cpath) and (time.time() - os.path.getmtime(cpath)) < CACHE_TTL_SECONDS:
+        with open(cpath, "rb") as f:
+            return f.read()
+    data = http_get_bytes(url, timeout=timeout)
+    with open(cpath, "wb") as f:
+        f.write(data)
+    return data
+
+def fetch_fdroid_index(cache_name: str, base_url: str) -> dict:
     url = f"{base_url}/index-v1.jar"
-    print(f"   Consultando índice {base_url} ...")
-    data = http_get_bytes(url, timeout=35)
+    data = get_cached_or_fetch(cache_name, url, timeout=35)
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
         raw = json.loads(zf.read("index-v1.json").decode("utf-8"))
 
@@ -37,15 +50,16 @@ def fetch_fdroid_index(base_url: str) -> dict:
             result[pkg] = {
                 "name": apps_meta.get(pkg, pkg),
                 "apk_url": f"{base_url}/{v0['apkName']}",
+                "version_code": int(v0.get("versionCode", 0)),
                 "sha256": v0.get("hash", "") if v0.get("hashType") == "sha256" else "",
             }
     return result
 
 def fetch_obtainium_crowdsourced() -> dict:
     url = f"https://raw{DOT}githubusercontent{DOT}com/ImranR98/apps{DOT}obtainium{DOT}imranr{DOT}dev/main/data/apps.json"
-    print("   Consultando catálogo comunitario de Obtainium ...")
     try:
-        items = json.loads(http_get_bytes(url, timeout=25).decode("utf-8"))
+        raw_bytes = get_cached_or_fetch("obtainium_crowd.json", url, timeout=25)
+        items = json.loads(raw_bytes.decode("utf-8"))
         mapping = {}
         for item in items:
             pkg = item.get("id") or item.get("packageName")
@@ -94,6 +108,35 @@ def get_installer(pkg: str) -> str:
         return out.split("installer=")[-1].strip()
     return "null"
 
+def get_installed_version_code(pkg: str) -> int:
+    out = subprocess.run(["dumpsys", "package", pkg], capture_output=True, text=True).stdout
+    for line in out.splitlines():
+        line = line.strip()
+        if line.startswith("versionCode="):
+            val = line.split("versionCode=")[1].split()[0]
+            if val.isdigit():
+                return int(val)
+    return -1
+
+def export_local_apk_bundle(pkg: str) -> bool:
+    out = subprocess.run(["pm", "path", pkg], capture_output=True, text=True).stdout
+    paths = [l.replace("package:", "").strip() for l in out.splitlines() if l.startswith("package:")]
+    if not paths:
+        return False
+    os.makedirs(LOCAL_SPLITS_DIR, exist_ok=True)
+    try:
+        if len(paths) == 1 and os.path.exists(paths[0]):
+            shutil.copy2(paths[0], os.path.join(LOCAL_SPLITS_DIR, f"{pkg}.apk"))
+            return True
+        bundle_path = os.path.join(LOCAL_SPLITS_DIR, f"{pkg}.apks")
+        with zipfile.ZipFile(bundle_path, "w", zipfile.ZIP_STORED) as zf:
+            for p in paths:
+                if os.path.exists(p):
+                    zf.write(p, os.path.basename(p))
+        return True
+    except Exception:
+        return False
+
 def get_battery_whitelist(user_pkgs: set) -> list:
     out = subprocess.run(["dumpsys", "deviceidle", "whitelist"], capture_output=True, text=True).stdout
     whitelisted = []
@@ -123,7 +166,6 @@ def install_apk_or_bundle(local_path: str, pkg_id: str) -> tuple[bool, str]:
         if not apk_files:
             return False, "No se encontraron archivos .apk dentro del paquete"
 
-        # Instalación simple si es un único APK
         if len(apk_files) == 1:
             remote_apk = f"{TMP_DIR}/{pkg_id}.apk"
             cmd = f"cp '{apk_files[0]}' '{remote_apk}' && pm install -r -g '{remote_apk}' && rm -f '{remote_apk}'"
@@ -131,7 +173,6 @@ def install_apk_or_bundle(local_path: str, pkg_id: str) -> tuple[bool, str]:
             ok = "Success" in res.stdout
             return ok, res.stderr.strip() or res.stdout.strip()
 
-        # Instalación de Split APKs mediante sesión pm install-create / write / commit
         total_bytes = sum(os.path.getsize(f) for f in apk_files)
         create_res = subprocess.run(
             ["rish", "-c", f"pm install-create -r -g -S {total_bytes}"],
@@ -166,17 +207,21 @@ def install_apk_or_bundle(local_path: str, pkg_id: str) -> tuple[bool, str]:
         if os.path.exists(extract_dir):
             shutil.rmtree(extract_dir, ignore_errors=True)
 
-def do_backup(backup_path: str, obtainium_path: str):
-    print("1. Escaneando aplicaciones instaladas y optimizaciones de batería...")
+def do_backup(backup_path: str, obtainium_path: str, export_local_apks: bool = False):
+    print("1. Escaneando paquetes y descargando índices en paralelo (con caché de 6h)...")
     out = subprocess.check_output(["pm", "list", "packages", "-3"]).decode()
     installed = sorted([l.replace("package:", "").strip() for l in out.splitlines() if l.startswith("package:")])
     installed_set = set(installed)
     battery_unrestricted = get_battery_whitelist(installed_set)
-    print(f"   {len(installed)} apps detectadas ({len(battery_unrestricted)} sin restricciones de batería).")
 
-    izzy = fetch_fdroid_index(f"https://apt{DOT}izzysoft{DOT}de/fdroid/repo")
-    fdroid = fetch_fdroid_index(f"https://f-droid{DOT}org/repo")
-    crowd_repos = fetch_obtainium_crowdsourced()
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        f_izzy = pool.submit(fetch_fdroid_index, "izzy_index.jar", f"https://apt{DOT}izzysoft{DOT}de/fdroid/repo")
+        f_fdroid = pool.submit(fetch_fdroid_index, "fdroid_index.jar", f"https://f-droid{DOT}org/repo")
+        f_crowd = pool.submit(fetch_obtainium_crowdsourced)
+        izzy = f_izzy.result()
+        fdroid = f_fdroid.result()
+        crowd_repos = f_crowd.result()
+
     crowd_repos.update(load_custom_repos())
 
     foss_auto, play_store, other_apps, obtainium_list = [], [], [], []
@@ -207,7 +252,8 @@ def do_backup(backup_path: str, obtainium_path: str):
         elif installer == "com.android.vending":
             play_store.append(pkg)
         else:
-            other_apps.append({"package": pkg, "installer": installer})
+            exported = export_local_apk_bundle(pkg) if export_local_apks else False
+            other_apps.append({"package": pkg, "installer": installer, "local_apk_exported": exported})
 
     if github_candidates:
         print(f"   Resolviendo {len(github_candidates)} repositorios de GitHub en paralelo...")
@@ -220,9 +266,10 @@ def do_backup(backup_path: str, obtainium_path: str):
                 pkg, inst, info = future_map[fut]
                 apk_url = fut.result()
                 if apk_url:
-                    foss_auto.append({"package": pkg, "source": info["url"], "name": info["name"], "apk_url": apk_url, "sha256": ""})
+                    foss_auto.append({"package": pkg, "source": info["url"], "name": info["name"], "apk_url": apk_url, "version_code": 0, "sha256": ""})
                 else:
-                    other_apps.append({"package": pkg, "installer": inst, "repo": info["url"]})
+                    exported = export_local_apk_bundle(pkg) if export_local_apks else False
+                    other_apps.append({"package": pkg, "installer": inst, "repo": info["url"], "local_apk_exported": exported})
                 obtainium_list.append({"id": pkg, "url": info["url"], "author": "Obtainium", "name": info["name"]})
 
     foss_auto.sort(key=lambda x: x["package"])
@@ -238,8 +285,7 @@ def do_backup(backup_path: str, obtainium_path: str):
     with open(obtainium_path, "w", encoding="utf-8") as f:
         json.dump({"apps": obtainium_list}, f, indent=2, ensure_ascii=False)
 
-    print("
-=== RESUMEN DEL RESPALDO ===")
+    print("\n=== RESUMEN DEL RESPALDO ===")
     print(f"• {len(foss_auto)} apps FOSS listas (APK / Split APK + SHA-256) -> {backup_path}")
     print(f"• {len(obtainium_list)} fuentes exportadas para Obtainium -> {obtainium_path}")
     print(f"• {len(play_store)} apps de Google Play / Bancarias.")
@@ -269,30 +315,40 @@ def do_restore(backup_path: str):
     with open(backup_path, "r", encoding="utf-8") as f:
         data = json.load(f)
 
-    foss = data.get("foss_auto", [])
-    print(f"=== FASE 1: Descargando e instalando {len(foss)} apps FOSS vía Shizuku ===")
+    all_foss = data.get("foss_auto", [])
+    foss_to_install = []
+    skipped = 0
+    for app in all_foss:
+        target_vc = int(app.get("version_code", 0))
+        current_vc = get_installed_version_code(app["package"])
+        if target_vc > 0 and current_vc >= target_vc:
+            skipped += 1
+        else:
+            foss_to_install.append(app)
+
+    print(f"=== FASE 1: Instalando {len(foss_to_install)} apps FOSS ({skipped} ya actualizadas omitidas) ===")
     subprocess.run(["rish", "-c", f"mkdir -p {TMP_DIR}"], check=False)
 
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        futures = {pool.submit(download_and_verify, app): app for app in foss}
-        for idx, fut in enumerate(as_completed(futures), 1):
-            app = futures[fut]
-            pkg, name = app["package"], app["name"]
-            local_file = None
-            try:
-                local_file = fut.result()
-                ok, msg = install_apk_or_bundle(local_file, pkg)
-                if ok:
-                    print(f"[{idx}/{len(foss)}] OK: {name}")
-                else:
-                    print(f"[{idx}/{len(foss)}] Aviso en {name}: {msg}")
-            except Exception as e:
-                print(f"[{idx}/{len(foss)}] Error en {name}: {e}")
-            finally:
-                if local_file and os.path.exists(local_file):
-                    os.remove(local_file)
+    if foss_to_install:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            futures = {pool.submit(download_and_verify, app): app for app in foss_to_install}
+            for idx, fut in enumerate(as_completed(futures), 1):
+                app = futures[fut]
+                pkg, name = app["package"], app["name"]
+                local_file = None
+                try:
+                    local_file = fut.result()
+                    ok, msg = install_apk_or_bundle(local_file, pkg)
+                    if ok:
+                        print(f"[{idx}/{len(foss_to_install)}] OK: {name}")
+                    else:
+                        print(f"[{idx}/{len(foss_to_install)}] Aviso en {name}: {msg}")
+                except Exception as e:
+                    print(f"[{idx}/{len(foss_to_install)}] Error en {name}: {e}")
+                finally:
+                    if local_file and os.path.exists(local_file):
+                        os.remove(local_file)
 
-    # Instalar paquetes Split locales opcionales colocados en /sdcard/Download/DroidSeed_Splits
     if os.path.isdir(LOCAL_SPLITS_DIR):
         bundles = [
             os.path.join(LOCAL_SPLITS_DIR, fn)
@@ -300,8 +356,7 @@ def do_restore(backup_path: str):
             if fn.lower().endswith((".apk", ".apkm", ".xapk", ".apks"))
         ]
         if bundles:
-            print(f"
-=== FASE 1B: Instalando {len(bundles)} paquetes Split locales ===")
+            print(f"\n=== FASE 1B: Instalando {len(bundles)} paquetes locales / Split APKs ===")
             for idx, bpath in enumerate(bundles, 1):
                 bname = os.path.basename(bpath)
                 ok, msg = install_apk_or_bundle(bpath, f"local_{idx}")
@@ -311,16 +366,14 @@ def do_restore(backup_path: str):
 
     whitelist = data.get("battery_unrestricted", [])
     if whitelist:
-        print(f"
-=== FASE 2: Restaurando 'Sin restricciones' de batería en {len(whitelist)} apps ===")
+        print(f"\n=== FASE 2: Restaurando 'Sin restricciones' de batería en {len(whitelist)} apps ===")
         for pkg in whitelist:
             subprocess.run(["rish", "-c", f"cmd deviceidle whitelist +{pkg}"], capture_output=True)
         print("   Optimización de batería restaurada.")
 
     play = data.get("play_store", [])
     if play:
-        print(f"
-=== FASE 3: {len(play)} apps de Google Play / Bancarias ===")
+        print(f"\n=== FASE 3: {len(play)} apps de Google Play / Bancarias ===")
         ans = input("¿Abrir cada ficha en Google Play en cola para pulsar Instalar? (s/n): ").strip().lower()
         if ans == "s":
             for idx, pkg in enumerate(play, 1):
@@ -331,13 +384,12 @@ def do_restore(backup_path: str):
                 )
                 input("   Pulsa ENTER cuando pulses Instalar para continuar con la siguiente...")
 
-    print("
-Despliegue finalizado.")
+    print("\nDespliegue finalizado.")
 
 def do_list(backup_path: str):
     if not os.path.exists(backup_path):
         print("No hay respaldo previo. Generando escaneo primero...")
-        do_backup(backup_path, DEFAULT_OBTAINIUM)
+        do_backup(backup_path, DEFAULT_OBTAINIUM, export_local_apks=False)
 
     with open(backup_path, "r", encoding="utf-8") as f:
         data = json.load(f)
@@ -376,17 +428,18 @@ def do_list(backup_path: str):
     print(f"\nLista legible exportada en: {md_path}")
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ("--backup", "--restore", "--list"):
+    args = sys.argv[1:]
+    if not args or args[0] not in ("--backup", "--restore", "--list"):
         print("DroidSeed - Respaldo y despliegue unificado de apps en Android (Termux + Shizuku)")
         print("\nUso:")
-        print("  python3 droid_seed.py --backup    Genera full_phone_deploy.json y obtainium_import.json")
-        print("  python3 droid_seed.py --restore   Instala APKs y Split APKs (.apkm/.xapk) vía Shizuku")
-        print("  python3 droid_seed.py --list      Muestra y exporta la lista legible en lista_apps.md")
+        print("  python3 droid_seed.py --backup [--export-apks]   Genera respaldo (y extrae APKs locales sin repo)")
+        print("  python3 droid_seed.py --list                     Muestra y exporta la lista legible en lista_apps.md")
+        print("  python3 droid_seed.py --restore                  Instala solo apps faltantes/nuevas vía Shizuku")
         sys.exit(0)
 
-    if sys.argv[1] == "--backup":
-        do_backup(DEFAULT_BACKUP, DEFAULT_OBTAINIUM)
-    elif sys.argv[1] == "--list":
+    if args[0] == "--backup":
+        do_backup(DEFAULT_BACKUP, DEFAULT_OBTAINIUM, export_local_apks=("--export-apks" in args))
+    elif args[0] == "--list":
         do_list(DEFAULT_BACKUP)
     else:
         do_restore(DEFAULT_BACKUP)
